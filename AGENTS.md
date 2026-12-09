@@ -1,0 +1,56 @@
+# 課程 App 專案規範（給 AI Coding Agent）
+
+## 專案背景
+
+- 這是彰師大地理系「地理資訊系統運用程式」W13 的監控 App 範例（W12 的即時頁＋W13 的歷史頁），使用者是正在學習 Python 與 GIS 程式設計的大學部學生。
+- 用 [Solara](https://solara.dev/) 開發網頁 App，在 **GitHub Codespaces** 開發，部署到 Render（Docker，免費方案：0.1 CPU、512 MB 記憶體、閒置 15 分鐘休眠）。
+- 執行方式：`solara run app.py --no-open`，預設在 8765 埠。
+
+## 檔案結構
+
+- `app.py`：畫面（即時頁、歷史頁、上方的切換按鈕）。
+- `tdx.py`：TDX 資料層（token 快取、全站共用的 TTL 快取、開發模式、失敗處理）。
+- `history.py`：歷史資料層（DuckDB 查 `data/history/` 的 Parquet）。
+- `data/snapshot/`：開發模式讀的快照（TDX 原始回應，gzip）。**唯讀：禁止修改、覆寫、刪除、移動或重新命名。**
+- `data/history/`：歷史頁的 Parquet 快照與站點鄉鎮對照表。**唯讀：同上。**
+- `requirements.txt`：套件清單，**每個套件都要固定版本**（`套件==版本`）。
+- `Dockerfile`：部署到 Render 用。Render 的環境變數 `PORT` 設為 `7860`。
+
+## TDX 額度規則（基礎會員每月 3 點，每把金鑰每分鐘 5 次）
+
+1. **金鑰只從環境變數讀取**（`TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`），不得寫進程式碼、README、測試檔或 commit。
+2. **開發時不要呼叫 API。** 環境變數 `TDX_MODE` 不是 `live` 時讀 `data/snapshot/`。Solara 每次熱重載都會清掉記憶體裡的快取，開發時直接呼叫 API 會大量扣點。
+3. **快取是全站共用的**（寫在 `tdx.py` 的模組層級），即時資料至少 10 分鐘才呼叫一次。不要改成每位使用者各一份，也不要把 `快取分鐘` 改小；需要改時，先說明理由與額度估算並取得我的同意。
+4. **不要寫背景輪詢**（伺服器啟動就開始、沒人看也在跑的 `while True`、`threading.Timer`、排程）。頁面的自動更新只能跟著使用者的頁面走（`use_定時檢查`），而且只是重新讀快取。
+5. 呼叫 TDX 一律加 `Accept-Encoding: gzip` 與 `$select`。
+6. API 失敗時，畫面要顯示最後一次成功的資料，並清楚標示資料時間與失敗原因，不能讓使用者把舊資料當成即時資料。
+
+## DuckDB 規則（W13）
+
+1. **DuckDB 固定 1.5.6**（`requirements.txt` 的 `duckdb==1.5.6`）。不要升級到 2.x：Python API 與空間函式的寫法不同。
+2. **使用者輸入的任何值（下拉選單、滑桿、文字框、網址參數）都用參數化查詢傳進 SQL**：`cur.execute("… WHERE 欄 = ?", [值])`。禁止用 f-string、`+`、`format()` 把使用者的值接進 SQL 字串。
+3. 連線放在 `history.py` 的模組層級，伺服器啟動時建一次；每次查詢用 `_con.cursor()` 開自己的 cursor。
+4. App 裡不要 `INSTALL`／`LOAD` spatial 或其他擴充功能。需要空間運算時，在 notebook 算好、存成 Parquet 再放進 `data/history/`；真的需要時，先說明理由（擴充功能有數十 MB，Render 每次重啟都要重新下載）並取得我的同意。
+5. 切小時、切日之前先轉臺灣時間：`timezone('Asia/Taipei', 抓取時間)`。Render 的時鐘是 UTC。
+6. 歷史頁要標示資料的時間範圍、快照數，並寫明「不是即時資料、不會自動更新」。
+
+## 程式撰寫規則
+
+1. 註解與介面文字一律使用繁體中文（台灣用語）。
+2. 以初學者看得懂為原則：一個函式只做一件事，避免過長的鏈式呼叫。
+3. 圖表用 Plotly（`solara.FigurePlotly`），不要用 matplotlib。部署環境沒有中文字型，matplotlib 的中文會變成方框。
+4. 地圖底圖用臺灣通用電子地圖，配色要色盲友善，而且除了顏色還要有形狀或文字可以分辨。
+5. 需要新增套件時，先說明理由並取得我的同意，再寫進 `requirements.txt` 並固定版本。
+
+## 資料判讀原則
+
+- 不要只憑欄位名稱猜測欄位的意義、單位或統計範圍。先實際檢查資料內容，必要時查 TDX Swagger 的欄位說明，再列出你的判斷與依據；不確定時直接說不確定。
+- `ServiceStatus`：0 停止營運、1 正常營運、2 暫停營運。彰化縣、雲林縣（Moovo）沒有 `AvailableReturnBikes`。
+- 頁面上要標示資料來源與資料時間。
+
+## 協作方式
+
+- 新增或修改檔案前，先簡述計畫，並列出會動到哪些檔案。**只改我要求的檔案**，想順便修改其他檔案時，先問我。
+- 執行安裝套件、刪除檔案或其他 shell 指令前，先說明這個指令做什麼。
+- **不要自己執行 `git commit`、`git push`、`git reset`。** 改完後告訴我改了哪些檔案，由我看過 `git diff` 再自己 commit。
+- 提出建議時附上理由，讓我能判斷要採納、拒絕或修改。

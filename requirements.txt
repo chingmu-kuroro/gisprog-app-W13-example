@@ -1,0 +1,10 @@
+# 版本固定：任何人、任何時間安裝都會得到一樣的環境
+# 新增套件時，也要寫上 == 版本號
+solara==1.62.1
+pandas==2.3.3
+leafmap==0.63.1
+requests==2.34.2
+# W13 新增：leafmap 本來就會一起裝 duckdb 和 plotly，但沒有固定版本（duckdb 會裝到最新的 2.x）。
+# 寫在這裡把版本固定下來：duckdb 用 1.5.6（2.0 的 Python API 和空間函式改了寫法）。
+duckdb==1.5.6
+plotly==5.24.1
